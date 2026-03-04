@@ -41,6 +41,7 @@ type Gui struct {
 	showDetail   bool   // when true, main panel shows resource details instead of logs
 	searching    bool   // true when search input is active
 	searchQuery  string // current search/filter string
+	logsResource string // name of resource currently shown in logs
 	connected    bool
 	lastError    string
 	lastRefresh  time.Time
@@ -350,7 +351,6 @@ func (gui *Gui) renderLogs() {
 	if err != nil {
 		return
 	}
-	v.Clear()
 
 	gui.mu.Lock()
 	filtered := gui.filteredResourcesLocked()
@@ -361,20 +361,26 @@ func (gui *Gui) renderLogs() {
 	gui.mu.Unlock()
 
 	if !connected {
+		v.Clear()
 		v.Title = "[0]-Logs"
 		fmt.Fprintln(v, gray("  Waiting for connection..."))
+		gui.logsResource = ""
 		return
 	}
 
 	if len(filtered) == 0 || selected >= len(filtered) {
+		v.Clear()
 		v.Title = "[0]-Logs"
+		gui.logsResource = ""
 		return
 	}
 
 	r := filtered[selected]
 
 	if detail {
+		v.Clear()
 		gui.renderMainDetail(v, r)
+		gui.logsResource = ""
 		return
 	}
 
@@ -382,17 +388,21 @@ func (gui *Gui) renderLogs() {
 
 	resourceLogs, ok := logs[r.Name]
 	if !ok || len(resourceLogs) == 0 {
+		v.Clear()
 		fmt.Fprintln(v, gray(fmt.Sprintf("  No logs for %s", r.Name)))
+		gui.logsResource = ""
 		return
 	}
 
-	_, viewHeight := v.Size()
-	startIdx := 0
-	if len(resourceLogs) > viewHeight {
-		startIdx = len(resourceLogs) - viewHeight
+	// Reset scroll when switching resources
+	if gui.logsResource != r.Name {
+		v.Autoscroll = true
+		v.SetOrigin(0, 0)
+		gui.logsResource = r.Name
 	}
 
-	for _, line := range resourceLogs[startIdx:] {
+	v.Clear()
+	for _, line := range resourceLogs {
 		fmt.Fprintln(v, " "+line)
 	}
 }

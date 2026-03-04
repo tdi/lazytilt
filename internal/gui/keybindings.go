@@ -52,12 +52,14 @@ type binding struct {
 // Matches lazygit's SideWindowController.
 func (gui *Gui) sideWindowBindings(view string) []binding {
 	return []binding{
-		// Panel cycling: Tab/l/right = next, Shift+Tab/h/left = prev
+		// Panel cycling: Tab = next, Shift+Tab = prev
 		{view, gocui.KeyTab, gocui.ModNone, gui.nextSideWindow},
 		{view, gocui.KeyBacktab, gocui.ModNone, gui.prevSideWindow},
-		{view, gocui.KeyArrowRight, gocui.ModNone, gui.nextSideWindow},
+
+		// Right/l = jump to logs, left/h = prev side panel
+		{view, gocui.KeyArrowRight, gocui.ModNone, gui.focusMainView},
+		{view, 'l', gocui.ModNone, gui.focusMainView},
 		{view, gocui.KeyArrowLeft, gocui.ModNone, gui.prevSideWindow},
-		{view, 'l', gocui.ModNone, gui.nextSideWindow},
 		{view, 'h', gocui.ModNone, gui.prevSideWindow},
 
 		// Direct jump to panel by number (1-4)
