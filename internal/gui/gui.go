@@ -27,8 +27,9 @@ const (
 var sideWindows = []string{viewStatus, viewResources, viewBuilds}
 
 type Gui struct {
-	g      *gocui.Gui
-	client *tilt.Client
+	g       *gocui.Gui
+	client  *tilt.Client
+	version string
 
 	mu           sync.Mutex
 	resources    []*tilt.Resource
@@ -51,10 +52,11 @@ type Gui struct {
 	cancel context.CancelFunc
 }
 
-func New(client *tilt.Client) *Gui {
+func New(client *tilt.Client, version string) *Gui {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Gui{
 		client:       client,
+		version:      version,
 		activeView:   viewResources,
 		lastSideView: viewResources,
 		logs:         make(map[string][]string),
@@ -173,6 +175,7 @@ func (gui *Gui) renderStatus() {
 		return
 	}
 	v.Clear()
+	v.Subtitle = gui.version
 
 	gui.mu.Lock()
 	resources := gui.resources
