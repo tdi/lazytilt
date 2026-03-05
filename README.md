@@ -21,16 +21,25 @@ Manage your Tilt local development environment without leaving the terminal.
 
 ## Install
 
+### Homebrew
+
+```bash
+brew tap darekd/lazytilt https://codeberg.org/darekd/homebrew-lazytilt.git
+brew install lazytilt
+```
+
+### Go
+
 ```bash
 go install codeberg.org/darekd/lazytilt@latest
 ```
 
-Or build from source:
+### From source
 
 ```bash
 git clone https://codeberg.org/darekd/lazytilt.git
 cd lazytilt
-go build -o lazytilt .
+make build
 ```
 
 ## Usage
