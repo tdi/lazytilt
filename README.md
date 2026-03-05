@@ -4,6 +4,10 @@ A terminal UI for [Tilt.dev](https://tilt.dev), inspired by [lazygit](https://gi
 
 Manage your Tilt local development environment without leaving the terminal.
 
+<p align="center">
+  <img src="screenshot.png" alt="lazytilt screenshot" width="800">
+</p>
+
 ## Features
 
 - **Resource overview** with real-time status updates (ok/pending/error)
