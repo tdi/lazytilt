@@ -18,13 +18,13 @@ Manage your Tilt local development environment without leaving the terminal.
 ## Install
 
 ```bash
-go install github.com/tdi/lazytilt@latest
+go install codeberg.org/darekd/lazytilt@latest
 ```
 
 Or build from source:
 
 ```bash
-git clone https://github.com/tdi/lazytilt.git
+git clone https://codeberg.org/darekd/lazytilt.git
 cd lazytilt
 go build -o lazytilt .
 ```
@@ -84,4 +84,4 @@ MIT License - see [LICENSE](LICENSE) for details.
 
 ## Author
 
-Dariusz Dwornikowski ([@tdi](https://github.com/tdi))
+Dariusz Dwornikowski ([@darekd](https://codeberg.org/darekd))

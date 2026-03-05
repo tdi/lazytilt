@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/tdi/lazytilt/internal/app"
+	"codeberg.org/darekd/lazytilt/internal/app"
 )
 
 var (

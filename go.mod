@@ -1,4 +1,4 @@
-module github.com/tdi/lazytilt
+module codeberg.org/darekd/lazytilt
 
 go 1.22
 

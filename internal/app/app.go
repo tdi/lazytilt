@@ -1,8 +1,8 @@
 package app
 
 import (
-	"github.com/tdi/lazytilt/internal/gui"
-	"github.com/tdi/lazytilt/internal/tilt"
+	"codeberg.org/darekd/lazytilt/internal/gui"
+	"codeberg.org/darekd/lazytilt/internal/tilt"
 )
 
 type App struct {
