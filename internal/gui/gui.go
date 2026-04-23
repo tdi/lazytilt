@@ -3,6 +3,7 @@ package gui
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -145,6 +146,7 @@ func (gui *Gui) refresh() {
 	} else {
 		gui.connected = true
 		gui.lastError = ""
+		sortResourcesByStatus(resources)
 		gui.resources = resources
 		gui.session = session
 		gui.logs = logs
@@ -235,6 +237,7 @@ func (gui *Gui) renderResources() {
 
 	gui.mu.Lock()
 	filtered := gui.filteredResourcesLocked()
+	allResources := gui.resources
 	selected := gui.selectedIdx
 	connected := gui.connected
 	lastErr := gui.lastError
@@ -254,13 +257,34 @@ func (gui *Gui) renderResources() {
 		return
 	}
 
+	total := 0
+	healthy := 0
+	for _, r := range allResources {
+		if r.DisableStatus == "Disabled" {
+			continue
+		}
+		// Manual-trigger resources that have never been built aren't counted by Tilt web.
+		if r.TriggerMode >= 1 && len(r.BuildHistory) == 0 && r.CurrentBuild == nil {
+			continue
+		}
+		total++
+		if statusPriority(r) == 2 {
+			healthy++
+		}
+	}
+
+	healthSuffix := fmt.Sprintf(" ✓%d/%d", healthy, total)
+	if healthy != total {
+		healthSuffix = fmt.Sprintf(" %d/%d", healthy, total)
+	}
+
 	if len(filtered) == 0 {
 		if query != "" {
 			fmt.Fprintln(v, gray("  No matches for: "+query))
 		} else {
 			fmt.Fprintln(v, gray("  No resources"))
 		}
-		v.Subtitle = "0 of 0"
+		v.Subtitle = strings.TrimSpace(healthSuffix)
 		return
 	}
 
@@ -268,7 +292,7 @@ func (gui *Gui) renderResources() {
 		selected = len(filtered) - 1
 	}
 
-	v.Subtitle = fmt.Sprintf("%d of %d", selected+1, len(filtered))
+	v.Subtitle = strings.TrimSpace(healthSuffix)
 
 	for _, r := range filtered {
 		icon := statusIcon(string(r.RuntimeStatus))
@@ -279,12 +303,17 @@ func (gui *Gui) renderResources() {
 			icon = statusIcon("error")
 		}
 
+		manual := ""
+		if r.TriggerMode >= 1 {
+			manual = yellow(" ⏎")
+		}
+
 		deploy := ""
 		if !r.LastDeployTime.IsZero() {
 			deploy = gray(" " + r.LastDeployTime.Format("15:04:05"))
 		}
 
-		fmt.Fprintf(v, " %s %s%s\n", icon, r.Name, deploy)
+		fmt.Fprintf(v, " %s %s%s%s\n", icon, r.Name, manual, deploy)
 	}
 
 	v.SetCursor(0, selected)
@@ -531,6 +560,27 @@ func (gui *Gui) addCmdLog(msg string) {
 		gui.commandLog = gui.commandLog[len(gui.commandLog)-100:]
 	}
 	gui.mu.Unlock()
+}
+
+// statusPriority returns a sort key for resource status.
+// Lower values sort first: errors > pending > ok > disabled/not_applicable.
+func statusPriority(r *tilt.Resource) int {
+	if r.RuntimeStatus == tilt.RuntimeError || r.UpdateStatus == tilt.UpdateError {
+		return 0
+	}
+	if r.RuntimeStatus == tilt.RuntimePending || r.UpdateStatus == tilt.UpdatePending {
+		return 1
+	}
+	if r.RuntimeStatus == tilt.RuntimeOK || r.UpdateStatus == tilt.UpdateOK {
+		return 2
+	}
+	return 3
+}
+
+func sortResourcesByStatus(resources []*tilt.Resource) {
+	sort.SliceStable(resources, func(i, j int) bool {
+		return statusPriority(resources[i]) < statusPriority(resources[j])
+	})
 }
 
 // filteredResources returns resources matching the current search query.

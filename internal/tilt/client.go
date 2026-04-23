@@ -161,8 +161,8 @@ type apiK8sInfo struct {
 }
 
 type apiLocalInfo struct {
-	PID    string `json:"pid"`
-	IsTest bool   `json:"isTest"`
+	PID    int64 `json:"pid"`
+	IsTest bool  `json:"isTest"`
 }
 
 type apiWaiting struct {
