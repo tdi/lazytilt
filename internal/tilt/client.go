@@ -67,6 +67,38 @@ func (c *Client) FetchAll(ctx context.Context) ([]*Resource, *Session, map[strin
 	return view.toResources(), view.toSession(), logs, nil
 }
 
+// ToggleDisable toggles a resource between enabled and disabled by PATCHing
+// the corresponding UIButton's status. currentlyDisabled flips the action value.
+func (c *Client) ToggleDisable(ctx context.Context, name string, currentlyDisabled bool) error {
+	action := "on"
+	if currentlyDisabled {
+		action = "off"
+	}
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000000Z")
+	payload := fmt.Sprintf(
+		`{"status":{"lastClickedAt":%q,"inputs":[{"name":"action","hidden":{"value":%q}}]}}`,
+		now, action,
+	)
+	url := fmt.Sprintf("%s/proxy/apis/tilt.dev/v1alpha1/uibuttons/toggle-%s-disable/status", c.baseURL, name)
+	req, err := http.NewRequestWithContext(ctx, "PATCH", url, strings.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/merge-patch+json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("toggle request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("toggle failed (%d): %s", resp.StatusCode, string(body))
+	}
+	return nil
+}
+
 // TriggerResource triggers a build for the named resource.
 func (c *Client) TriggerResource(ctx context.Context, name string) error {
 	payload := fmt.Sprintf(`{"manifest_names":[%q],"build_reason":1}`, name)

@@ -79,6 +79,7 @@ func (gui *Gui) sideWindowBindings(view string) []binding {
 		{view, 'r', gocui.ModNone, gui.restartResource},
 		{view, 'R', gocui.ModNone, gui.reloadTiltfile},
 		{view, 'e', gocui.ModNone, gui.toggleDisable},
+		{view, 'y', gocui.ModNone, gui.yankResourceInfo},
 	}
 }
 
@@ -132,6 +133,9 @@ func (gui *Gui) logsBindings() []binding {
 		{v, '1', gocui.ModNone, gui.jumpToPanel(viewStatus)},
 		{v, '2', gocui.ModNone, gui.jumpToPanel(viewResources)},
 		{v, '3', gocui.ModNone, gui.jumpToPanel(viewBuilds)},
+
+		// Yank full logs for current resource
+		{v, 'y', gocui.ModNone, gui.yankLogs},
 
 		// Quit and help
 		{v, 'q', gocui.ModNone, gui.quit},
@@ -363,15 +367,81 @@ func (gui *Gui) toggleDisable(_ *gocui.Gui, _ *gocui.View) error {
 	if r == nil {
 		return nil
 	}
-
-	action := "disable"
-	if r.DisableStatus == "Disabled" {
-		action = "enable"
+	if r.ResourceType == "tiltfile" {
+		gui.setFlash("Tiltfile cannot be disabled")
+		return nil
 	}
 
-	gui.addCmdLog(fmt.Sprintf("tilt %s %s (not yet supported via API)", action, r.Name))
-	gui.setFlash(fmt.Sprintf("Use CLI: tilt %s %s", action, r.Name))
+	currentlyDisabled := r.DisableStatus == "Disabled"
+	verb, gerund, past := "disable", "Disabling", "Disabled"
+	if currentlyDisabled {
+		verb, gerund, past = "enable", "Enabling", "Enabled"
+	}
+
+	gui.addCmdLog(fmt.Sprintf("tilt %s %s", verb, r.Name))
+	gui.setFlash(fmt.Sprintf("%s: %s", gerund, r.Name))
+
+	go func() {
+		ctx, cancel := context.WithTimeout(gui.ctx, 10*time.Second)
+		defer cancel()
+
+		if err := gui.client.ToggleDisable(ctx, r.Name, currentlyDisabled); err != nil {
+			gui.addCmdLog(red(fmt.Sprintf("%s failed: %s", past, err)))
+			gui.setFlash(fmt.Sprintf("%s failed: %s", past, err))
+		} else {
+			gui.addCmdLog(green(fmt.Sprintf("%s: %s", past, r.Name)))
+		}
+
+		time.Sleep(500 * time.Millisecond)
+		gui.refresh()
+	}()
+
 	return nil
+}
+
+// --- Yank (clipboard) ---
+
+func (gui *Gui) yankResourceInfo(_ *gocui.Gui, _ *gocui.View) error {
+	r := gui.selectedResource()
+	if r == nil {
+		return nil
+	}
+	payload := r.Name
+	label := "name"
+	if len(r.Endpoints) > 0 {
+		payload = r.Endpoints[0]
+		label = "endpoint"
+	}
+	gui.doYank(payload, fmt.Sprintf("%s: %s", label, payload))
+	return nil
+}
+
+func (gui *Gui) yankLogs(_ *gocui.Gui, _ *gocui.View) error {
+	gui.mu.Lock()
+	name := gui.logsResource
+	lines := append([]string(nil), gui.logs[name]...)
+	gui.mu.Unlock()
+	if name == "" || len(lines) == 0 {
+		gui.setFlash("No logs to yank")
+		return nil
+	}
+	payload := ""
+	for _, l := range lines {
+		payload += l + "\n"
+	}
+	gui.doYank(payload, fmt.Sprintf("%d log lines from %s", len(lines), name))
+	return nil
+}
+
+func (gui *Gui) doYank(payload, summary string) {
+	tool, err := copyToClipboard(payload)
+	if err != nil {
+		gui.addCmdLog(red(fmt.Sprintf("yank failed: %s", err)))
+		gui.setFlash(fmt.Sprintf("Yank failed: %s", err))
+		return
+	}
+	gui.addCmdLog(green(fmt.Sprintf("yanked (%s): %s", tool, summary)))
+	gui.setFlash(fmt.Sprintf("Yanked: %s", summary))
 }
 
 // --- Detail toggle (shows in main panel like lazygit) ---

@@ -123,7 +123,7 @@ func isSideWindow(name string) bool {
 func (gui *Gui) pollLoop() {
 	gui.refresh()
 
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
 
 	for {
@@ -257,21 +257,7 @@ func (gui *Gui) renderResources() {
 		return
 	}
 
-	total := 0
-	healthy := 0
-	for _, r := range allResources {
-		if r.DisableStatus == "Disabled" {
-			continue
-		}
-		// Manual-trigger resources that have never been built aren't counted by Tilt web.
-		if r.TriggerMode >= 1 && len(r.BuildHistory) == 0 && r.CurrentBuild == nil {
-			continue
-		}
-		total++
-		if statusPriority(r) == 2 {
-			healthy++
-		}
-	}
+	healthy, total := countResourcesForStatusBar(allResources)
 
 	healthSuffix := fmt.Sprintf(" ✓%d/%d", healthy, total)
 	if healthy != total {
@@ -540,9 +526,9 @@ func (gui *Gui) renderOptions() {
 
 	switch gui.activeView {
 	case viewResources:
-		fmt.Fprint(v, " Build: "+yellow("b")+" | Restart: "+yellow("r")+" | Reload: "+yellow("R")+" | Disable: "+yellow("e")+" | Details: "+yellow("enter")+" | Search: "+yellow("/")+" | Quit: "+yellow("q"))
+		fmt.Fprint(v, " Build: "+yellow("b")+" | Restart: "+yellow("r")+" | Reload: "+yellow("R")+" | Disable: "+yellow("e")+" | Yank: "+yellow("y")+" | Details: "+yellow("enter")+" | Search: "+yellow("/")+" | Quit: "+yellow("q"))
 	case viewLogs:
-		fmt.Fprint(v, " Scroll: "+yellow("j/k")+" | Page: "+yellow("pgup/pgdn")+" | Return: "+yellow("esc")+" | Quit: "+yellow("q")+" | Help: "+yellow("?"))
+		fmt.Fprint(v, " Scroll: "+yellow("j/k")+" | Page: "+yellow("pgup/pgdn")+" | Yank: "+yellow("y")+" | Return: "+yellow("esc")+" | Quit: "+yellow("q")+" | Help: "+yellow("?"))
 	case viewStatus:
 		fmt.Fprint(v, " Navigate: "+yellow("tab/h/l")+" | Jump: "+yellow("1-3")+" | Main view: "+yellow("0")+" | Quit: "+yellow("q")+" | Help: "+yellow("?"))
 	default:
@@ -575,6 +561,25 @@ func statusPriority(r *tilt.Resource) int {
 		return 2
 	}
 	return 3
+}
+
+// countResourcesForStatusBar returns (healthy, total) counts mirroring
+// Tilt web's header: excludes disabled resources and manual-trigger
+// resources that have never been built.
+func countResourcesForStatusBar(resources []*tilt.Resource) (healthy, total int) {
+	for _, r := range resources {
+		if r.DisableStatus == "Disabled" {
+			continue
+		}
+		if r.TriggerMode >= 1 && len(r.BuildHistory) == 0 && r.CurrentBuild == nil {
+			continue
+		}
+		total++
+		if statusPriority(r) == 2 {
+			healthy++
+		}
+	}
+	return
 }
 
 func sortResourcesByStatus(resources []*tilt.Resource) {
@@ -642,6 +647,7 @@ func (gui *Gui) showHelp() {
 	fmt.Fprintln(v, "  "+yellow("r")+"                   Restart resource")
 	fmt.Fprintln(v, "  "+yellow("R")+"                   Reload Tiltfile")
 	fmt.Fprintln(v, "  "+yellow("e")+"                   Enable/disable resource")
+	fmt.Fprintln(v, "  "+yellow("y")+"                   Yank endpoint/logs to clipboard")
 	fmt.Fprintln(v, "  "+yellow("enter")+"               Show resource details")
 	fmt.Fprintln(v, "")
 	fmt.Fprintln(v, "  "+yellow("q")+"/"+yellow("Ctrl+C")+"            Quit")
