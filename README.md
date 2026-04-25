@@ -1,6 +1,6 @@
 # lazytilt
 
-A terminal UI for [Tilt.dev](https://tilt.dev), inspired by [lazygit](https://github.com/jesseduffield/lazygit).
+A terminal UI for [Tilt](https://tilt.dev) ([tilt-dev/tilt](https://github.com/tilt-dev/tilt)), inspired by [lazygit](https://github.com/jesseduffield/lazygit).
 
 Manage your Tilt local development environment without leaving the terminal.
 
@@ -24,7 +24,7 @@ Manage your Tilt local development environment without leaving the terminal.
 ### Homebrew
 
 ```bash
-brew tap darekd/lazytilt https://codeberg.org/darekd/homebrew-lazytilt.git
+brew tap tdi/lazytilt
 brew install lazytilt
 ```
 
@@ -97,4 +97,4 @@ MIT License - see [LICENSE](LICENSE) for details.
 
 ## Author
 
-Dariusz Dwornikowski ([@darekd](https://codeberg.org/darekd))
+Dariusz Dwornikowski ([@tdi](https://github.com/tdi))
