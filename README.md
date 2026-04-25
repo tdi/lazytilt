@@ -31,13 +31,13 @@ brew install lazytilt
 ### Go
 
 ```bash
-go install codeberg.org/darekd/lazytilt@latest
+go install github.com/tdi/lazytilt@latest
 ```
 
 ### From source
 
 ```bash
-git clone https://codeberg.org/darekd/lazytilt.git
+git clone https://github.com/tdi/lazytilt.git
 cd lazytilt
 make build
 ```

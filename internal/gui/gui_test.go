@@ -3,7 +3,7 @@ package gui
 import (
 	"testing"
 
-	"codeberg.org/darekd/lazytilt/internal/tilt"
+	"github.com/tdi/lazytilt/internal/tilt"
 )
 
 func TestCountResourcesForStatusBar(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 
 	"github.com/awesome-gocui/gocui"
 
-	"codeberg.org/darekd/lazytilt/internal/tilt"
+	"github.com/tdi/lazytilt/internal/tilt"
 )
 
 const (
