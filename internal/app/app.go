@@ -10,8 +10,8 @@ type App struct {
 	gui    *gui.Gui
 }
 
-func New(host, version string) *App {
-	client := tilt.NewClient(host)
+func New(host, token, version string) *App {
+	client := tilt.NewClient(host, token)
 	g := gui.New(client, version)
 	return &App{
 		client: client,
