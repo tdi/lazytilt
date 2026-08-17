@@ -17,12 +17,60 @@ const (
 	viewStatus    = "status"
 	viewResources = "resources"
 	viewBuilds    = "builds"
-	viewLogs = "logs"
+	viewLogs      = "logs"
 	viewCmdLog    = "cmdlog"
 	viewOptions   = "options"
-	viewHelp   = "help"
-	viewSearch = "search"
+	viewHelp      = "help"
+	viewSearch    = "search"
+	viewFilter    = "filter"
 )
+
+// statusFilter restricts the resource list to one status group.
+type statusFilter int
+
+const (
+	filterAll statusFilter = iota
+	filterError
+	filterPending
+	filterHealthy
+	filterDisabled
+)
+
+// filterOptions lists the filters in menu order. The index is the statusFilter.
+var filterOptions = []struct {
+	filter statusFilter
+	label  string
+}{
+	{filterAll, "All resources"},
+	{filterError, "Failed"},
+	{filterPending, "Pending / building"},
+	{filterHealthy, "Healthy"},
+	{filterDisabled, "Disabled"},
+}
+
+func (f statusFilter) label() string {
+	if int(f) < len(filterOptions) {
+		return filterOptions[f].label
+	}
+	return filterOptions[filterAll].label
+}
+
+// matches reports whether the resource belongs to the filtered status group.
+func (f statusFilter) matches(r *tilt.Resource) bool {
+	disabled := r.DisableStatus == "Disabled"
+	switch f {
+	case filterError:
+		return !disabled && statusPriority(r) == 0
+	case filterPending:
+		return !disabled && statusPriority(r) == 1
+	case filterHealthy:
+		return !disabled && statusPriority(r) == 2
+	case filterDisabled:
+		return disabled
+	default:
+		return true
+	}
+}
 
 // sideWindows defines the left-column panel cycle order (like lazygit's 5 side windows).
 var sideWindows = []string{viewStatus, viewResources, viewBuilds}
@@ -32,22 +80,26 @@ type Gui struct {
 	client  *tilt.Client
 	version string
 
-	mu           sync.Mutex
-	resources    []*tilt.Resource
-	session      *tilt.Session
-	logs         map[string][]string
-	selectedIdx  int
-	activeView   string
-	lastSideView string // tracks last focused left panel (for returning from logs)
-	popupView    string // non-empty when a popup (help) is open
-	showDetail   bool   // when true, main panel shows resource details instead of logs
-	searching    bool   // true when search input is active
-	searchQuery  string // current search/filter string
-	logsResource string // name of resource currently shown in logs
-	connected    bool
-	lastError    string
-	lastRefresh  time.Time
-	commandLog   []string
+	mu             sync.Mutex
+	resources      []*tilt.Resource
+	session        *tilt.Session
+	logs           map[string][]string
+	selectedIdx    int
+	resourceOrigin int // first visible row of the resource list
+	activeView     string
+	lastSideView   string // tracks last focused left panel (for returning from logs)
+	popupView      string // non-empty when a popup (help) is open
+	showDetail     bool   // when true, main panel shows resource details instead of logs
+	searching      bool   // true when search input is active
+	searchQuery    string // current search/filter string
+	statusFilter   statusFilter
+	filterIdx      int    // highlighted row in the filter popup
+	logsResource   string // name of resource currently shown in logs
+	logFollow      bool   // when true, the logs panel stays pinned to the newest line
+	connected      bool
+	lastError      string
+	lastRefresh    time.Time
+	commandLog     []string
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -62,6 +114,7 @@ func New(client *tilt.Client, version string) *Gui {
 		lastSideView: viewResources,
 		logs:         make(map[string][]string),
 		commandLog:   []string{},
+		logFollow:    true,
 		ctx:          ctx,
 		cancel:       cancel,
 	}
@@ -242,6 +295,7 @@ func (gui *Gui) renderResources() {
 	connected := gui.connected
 	lastErr := gui.lastError
 	query := gui.searchQuery
+	filter := gui.statusFilter
 	gui.mu.Unlock()
 
 	if !connected {
@@ -263,11 +317,17 @@ func (gui *Gui) renderResources() {
 	if healthy != total {
 		healthSuffix = fmt.Sprintf(" %d/%d", healthy, total)
 	}
+	if filter != filterAll {
+		healthSuffix = fmt.Sprintf("%s | %s", healthSuffix, filter.label())
+	}
 
 	if len(filtered) == 0 {
-		if query != "" {
+		switch {
+		case query != "":
 			fmt.Fprintln(v, gray("  No matches for: "+query))
-		} else {
+		case filter != filterAll:
+			fmt.Fprintln(v, gray("  No "+strings.ToLower(filter.label())+" resources"))
+		default:
 			fmt.Fprintln(v, gray("  No resources"))
 		}
 		v.Subtitle = strings.TrimSpace(healthSuffix)
@@ -302,7 +362,12 @@ func (gui *Gui) renderResources() {
 		fmt.Fprintf(v, " %s %s%s%s\n", icon, r.Name, manual, deploy)
 	}
 
-	v.SetCursor(0, selected)
+	// Clear() resets the origin, so the scroll position lives in gui state.
+	_, height := v.Size()
+	origin := scrollOrigin(gui.resourceOrigin, selected, len(filtered), height)
+	gui.resourceOrigin = origin
+	v.SetOrigin(0, origin)
+	v.SetCursor(0, selected-origin)
 }
 
 // --- [3] Builds panel ---
@@ -381,6 +446,7 @@ func (gui *Gui) renderLogs() {
 	if !connected {
 		v.Clear()
 		v.Title = "[0]-Logs"
+		v.Subtitle = ""
 		fmt.Fprintln(v, gray("  Waiting for connection..."))
 		gui.logsResource = ""
 		return
@@ -389,6 +455,7 @@ func (gui *Gui) renderLogs() {
 	if len(filtered) == 0 || selected >= len(filtered) {
 		v.Clear()
 		v.Title = "[0]-Logs"
+		v.Subtitle = ""
 		gui.logsResource = ""
 		return
 	}
@@ -396,7 +463,9 @@ func (gui *Gui) renderLogs() {
 	r := filtered[selected]
 
 	if detail {
+		v.Autoscroll = false
 		v.Clear()
+		v.Subtitle = ""
 		gui.renderMainDetail(v, r)
 		gui.logsResource = ""
 		return
@@ -407,22 +476,47 @@ func (gui *Gui) renderLogs() {
 	resourceLogs, ok := logs[r.Name]
 	if !ok || len(resourceLogs) == 0 {
 		v.Clear()
+		v.Subtitle = ""
 		fmt.Fprintln(v, gray(fmt.Sprintf("  No logs for %s", r.Name)))
 		gui.logsResource = ""
 		return
 	}
 
-	// Reset scroll when switching resources
+	// A new resource starts at the newest line.
 	if gui.logsResource != r.Name {
-		v.Autoscroll = true
-		v.SetOrigin(0, 0)
+		gui.logFollow = true
 		gui.logsResource = r.Name
 	}
 
+	_, oy := v.Origin()
 	v.Clear()
 	for _, line := range resourceLogs {
 		fmt.Fprintln(v, " "+line)
 	}
+
+	// Clear() resets the origin. Autoscroll restores it when the panel follows,
+	// otherwise the previous position must be put back after each poll.
+	v.Autoscroll = gui.logFollow
+	if gui.logFollow {
+		v.Subtitle = "following"
+	} else {
+		v.Subtitle = "paused"
+		if bottom := bottomOrigin(v); oy > bottom {
+			oy = bottom
+		}
+		v.SetOrigin(0, oy)
+	}
+}
+
+// bottomOrigin returns the origin that shows the last line of the view. It
+// mirrors the offset that gocui applies for autoscroll.
+func bottomOrigin(v *gocui.View) int {
+	_, height := v.Size()
+	bottom := v.ViewLinesHeight() - height - 1
+	if bottom < 0 {
+		return 0
+	}
+	return bottom
 }
 
 func (gui *Gui) renderMainDetail(v *gocui.View, r *tilt.Resource) {
@@ -519,20 +613,31 @@ func (gui *Gui) renderOptions() {
 	}
 	v.Clear()
 
-	if gui.searchQuery != "" && !gui.searching {
-		fmt.Fprintf(v, " Filter: %s "+gray("(/ to search, esc to clear)"), cyan(gui.searchQuery))
+	if !gui.searching && (gui.searchQuery != "" || gui.statusFilter != filterAll) {
+		parts := []string{}
+		if gui.searchQuery != "" {
+			parts = append(parts, "Search: "+cyan(gui.searchQuery))
+		}
+		if gui.statusFilter != filterAll {
+			parts = append(parts, "Status: "+cyan(gui.statusFilter.label()))
+		}
+		fmt.Fprint(v, " "+strings.Join(parts, gray(" | "))+" "+gray("(f to change, esc to clear)"))
 		return
 	}
 
 	switch gui.activeView {
 	case viewResources:
-		fmt.Fprint(v, " Build: "+yellow("b")+" | Restart: "+yellow("r")+" | Reload: "+yellow("R")+" | Disable: "+yellow("e")+" | Yank: "+yellow("y")+" | Details: "+yellow("enter")+" | Search: "+yellow("/")+" | Quit: "+yellow("q"))
+		fmt.Fprint(v, " Build: "+yellow("b")+" | Restart: "+yellow("r")+" | Reload: "+yellow("R")+" | Disable: "+yellow("e")+" | Yank: "+yellow("y")+" | Details: "+yellow("enter")+" | Search: "+yellow("/")+" | Filter: "+yellow("f")+" | Quit: "+yellow("q"))
 	case viewLogs:
-		fmt.Fprint(v, " Scroll: "+yellow("j/k")+" | Page: "+yellow("pgup/pgdn")+" | Yank: "+yellow("y")+" | Return: "+yellow("esc")+" | Quit: "+yellow("q")+" | Help: "+yellow("?"))
+		follow := green("on")
+		if !gui.logFollow {
+			follow = yellow("off")
+		}
+		fmt.Fprint(v, " Scroll: "+yellow("j/k")+" | Page: "+yellow("pgup/pgdn")+" | Bottom: "+yellow("G")+" | Follow ("+follow+"): "+yellow("f")+" | Yank: "+yellow("y")+" | Return: "+yellow("esc")+" | Help: "+yellow("?"))
 	case viewStatus:
-		fmt.Fprint(v, " Navigate: "+yellow("tab/h/l")+" | Jump: "+yellow("1-3")+" | Main view: "+yellow("0")+" | Quit: "+yellow("q")+" | Help: "+yellow("?"))
+		fmt.Fprint(v, " Navigate: "+yellow("tab/h/l")+" | Jump: "+yellow("1-3")+" | Main view: "+yellow("0")+" | Filter: "+yellow("f")+" | Quit: "+yellow("q")+" | Help: "+yellow("?"))
 	default:
-		fmt.Fprint(v, " Navigate: "+yellow("tab/h/l")+" | Build: "+yellow("b")+" | Restart: "+yellow("r")+" | Reload: "+yellow("R")+" | Quit: "+yellow("q")+" | Help: "+yellow("?"))
+		fmt.Fprint(v, " Navigate: "+yellow("tab/h/l")+" | Build: "+yellow("b")+" | Restart: "+yellow("r")+" | Reload: "+yellow("R")+" | Filter: "+yellow("f")+" | Quit: "+yellow("q")+" | Help: "+yellow("?"))
 	}
 }
 
@@ -588,17 +693,42 @@ func sortResourcesByStatus(resources []*tilt.Resource) {
 	})
 }
 
-// filteredResources returns resources matching the current search query.
-// Must be called with gui.mu held.
+// scrollOrigin returns the new first visible row. The origin moves only enough
+// to keep the selected row on screen.
+func scrollOrigin(origin, selected, count, height int) int {
+	if height <= 0 || count <= height {
+		return 0
+	}
+	if selected < origin {
+		origin = selected
+	}
+	if selected >= origin+height {
+		origin = selected - height + 1
+	}
+	if maxOrigin := count - height; origin > maxOrigin {
+		origin = maxOrigin
+	}
+	if origin < 0 {
+		origin = 0
+	}
+	return origin
+}
+
+// filteredResources returns resources matching the status filter and the
+// current search query. Must be called with gui.mu held.
 func (gui *Gui) filteredResourcesLocked() []*tilt.Resource {
-	if gui.searchQuery == "" {
+	if gui.searchQuery == "" && gui.statusFilter == filterAll {
 		return gui.resources
 	}
 	var filtered []*tilt.Resource
 	for _, r := range gui.resources {
-		if fuzzyMatch(r.Name, gui.searchQuery) {
-			filtered = append(filtered, r)
+		if !gui.statusFilter.matches(r) {
+			continue
 		}
+		if gui.searchQuery != "" && !fuzzyMatch(r.Name, gui.searchQuery) {
+			continue
+		}
+		filtered = append(filtered, r)
 	}
 	return filtered
 }
@@ -614,10 +744,58 @@ func (gui *Gui) selectedResource() *tilt.Resource {
 	return filtered[gui.selectedIdx]
 }
 
+// renderFilterMenu draws the status filter popup, with a count per option.
+func (gui *Gui) renderFilterMenu() {
+	maxX, maxY := gui.g.Size()
+	width := 34
+	height := len(filterOptions) + 3
+	x0 := (maxX - width) / 2
+	y0 := (maxY - height) / 2
+
+	v, err := gui.g.SetView(viewFilter, x0, y0, x0+width, y0+height, 0)
+	if err != nil && err != gocui.ErrUnknownView {
+		return
+	}
+	v.Title = " Filter by status "
+	v.Frame = true
+	v.Clear()
+
+	gui.mu.Lock()
+	resources := gui.resources
+	active := gui.statusFilter
+	cursor := gui.filterIdx
+	gui.mu.Unlock()
+
+	fmt.Fprintln(v, "")
+	for i, opt := range filterOptions {
+		count := 0
+		for _, r := range resources {
+			if opt.filter.matches(r) {
+				count++
+			}
+		}
+
+		marker := " "
+		if opt.filter == active {
+			marker = "✓"
+		}
+		plain := fmt.Sprintf(" %s %d %-20s %d", marker, i+1, opt.label, count)
+		if i == cursor {
+			fmt.Fprintln(v, selectedLine(plain))
+			continue
+		}
+		fmt.Fprintf(v, " %s %d %-20s %s\n", green(marker), i+1, opt.label, gray(fmt.Sprintf("%d", count)))
+	}
+	fmt.Fprintln(v, gray("  enter select | esc cancel"))
+}
+
 func (gui *Gui) showHelp() {
 	maxX, maxY := gui.g.Size()
 	width := 58
-	height := 26
+	height := 34
+	if height > maxY-2 {
+		height = maxY - 2
+	}
 	x0 := (maxX - width) / 2
 	y0 := (maxY - height) / 2
 
@@ -640,7 +818,14 @@ func (gui *Gui) showHelp() {
 	fmt.Fprintln(v, bold("  List Navigation"))
 	fmt.Fprintln(v, "  "+yellow("j")+"/"+yellow("k")+", "+yellow("up")+"/"+yellow("down")+"       Move selection")
 	fmt.Fprintln(v, "  "+yellow("g")+"/"+yellow("G")+"                 First/last item")
-	fmt.Fprintln(v, "  "+yellow("pgup")+"/"+yellow("pgdn")+"           Page scroll (in logs)")
+	fmt.Fprintln(v, "  "+yellow("pgup")+"/"+yellow("pgdn")+", "+yellow("ctrl+u")+"/"+yellow("ctrl+d")+"  Page up/down")
+	fmt.Fprintln(v, "")
+	fmt.Fprintln(v, bold("  Filter & Logs"))
+	fmt.Fprintln(v, "  "+yellow("/")+"                   Fuzzy search by name")
+	fmt.Fprintln(v, "  "+yellow("f")+"                   Filter by status (logs: follow)")
+	fmt.Fprintln(v, "  "+yellow("F")+"                   Show failed resources only")
+	fmt.Fprintln(v, "  "+yellow("G")+"                   Jump to newest log line")
+	fmt.Fprintln(v, "  "+yellow("esc")+"                 Clear search and filter")
 	fmt.Fprintln(v, "")
 	fmt.Fprintln(v, bold("  Actions"))
 	fmt.Fprintln(v, "  "+yellow("b")+"                   Trigger build")
