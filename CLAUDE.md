@@ -20,7 +20,13 @@ simulated screen. gocui keeps that screen in a package global, so one `Gui` is
 shared through `TestMain`. The file carries a `!race` build tag, because gocui's
 own loader goroutine races with the main loop over the view list.
 
-No linter configured.
+No linter configured; `gofmt` is enforced by CI.
+
+CI (`.github/workflows/ci.yml`) runs `gofmt`, `go build`, `go vet` and `go test`
+on every push to `main` and every pull request. Pushing a `v*` tag runs
+`.github/workflows/release.yml`, which lets GoReleaser publish the GitHub release
+and update the `tdi/homebrew-lazytilt` formula. See the README's Releasing
+section.
 
 ## Architecture
 
