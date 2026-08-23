@@ -162,7 +162,6 @@ func (c *Client) TriggerResource(ctx context.Context, name string) error {
 	return nil
 }
 
-
 // --- API response types ---
 
 type apiView struct {
@@ -181,8 +180,8 @@ type apiSessionStatus struct {
 }
 
 type apiResource struct {
-	Metadata apiMetadata     `json:"metadata"`
-	Status   apiResStatus    `json:"status"`
+	Metadata apiMetadata  `json:"metadata"`
+	Status   apiResStatus `json:"status"`
 }
 
 type apiMetadata struct {
