@@ -105,6 +105,26 @@ Tilt requires a token on its API. lazytilt reads it from `$TILT_TOKEN`, then fro
 - Go 1.22+
 - A running [Tilt](https://tilt.dev) instance
 
+## Releasing
+
+Releases are cut from a tag:
+
+```bash
+git tag v0.4.0
+git push origin v0.4.0
+```
+
+Pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml),
+which invokes GoReleaser to build darwin and linux binaries for amd64 and arm64,
+publish the GitHub release, and update the formula in
+[tdi/homebrew-lazytilt](https://github.com/tdi/homebrew-lazytilt). Writing to the
+tap repository needs the `HOMEBREW_TAP_TOKEN` secret; without it the release
+still publishes but the formula stays on the previous version.
+
+Every push to `main` and every pull request runs
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml): `gofmt`, `go build`,
+`go vet` and `go test`.
+
 ## License
 
 MIT License - see [LICENSE](LICENSE) for details.
