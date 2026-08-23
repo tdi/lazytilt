@@ -15,6 +15,7 @@ var (
 
 func main() {
 	host := flag.String("host", "localhost:10350", "Tilt API host:port")
+	token := flag.String("token", "", "Tilt API token (default: $TILT_TOKEN, then ~/.tilt-dev/token)")
 	showVersion := flag.Bool("version", false, "Show version")
 	flag.Parse()
 
@@ -23,7 +24,7 @@ func main() {
 		os.Exit(0)
 	}
 
-	a := app.New(*host, version)
+	a := app.New(*host, *token, version)
 	if err := a.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "lazytilt: %s\n", err)
 		os.Exit(1)

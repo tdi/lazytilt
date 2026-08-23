@@ -55,8 +55,12 @@ lazytilt connects to the Tilt API at `localhost:10350` by default.
 
 ```bash
 lazytilt --host localhost:10350    # custom host
+lazytilt --token <token>           # custom API token
 lazytilt --version                 # show version
 ```
+
+Tilt requires a token on its API. lazytilt reads it from `$TILT_TOKEN`, then from
+`~/.tilt-dev/token`, so it normally needs no configuration.
 
 ## Keybindings
 

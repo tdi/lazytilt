@@ -6,30 +6,71 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
 type Client struct {
 	baseURL    string
+	token      string
 	httpClient *http.Client
 }
 
-func NewClient(host string) *Client {
+func NewClient(host, token string) *Client {
 	if host == "" {
 		host = "localhost:10350"
 	}
+	if token == "" {
+		token = discoverToken()
+	}
 	return &Client{
 		baseURL: "http://" + host,
+		token:   token,
 		httpClient: &http.Client{
 			Timeout: 5 * time.Second,
 		},
 	}
 }
 
+// discoverToken returns the token from TILT_TOKEN, falling back to the token
+// file that Tilt writes at startup. It returns "" when neither is present.
+func discoverToken() string {
+	if t := strings.TrimSpace(os.Getenv("TILT_TOKEN")); t != "" {
+		return t
+	}
+	dir := os.Getenv("TILT_DEV_DIR")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(home, ".tilt-dev")
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "token"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// newRequest builds a request with the API token attached. Tilt answers 403
+// "missing session token" when the header is absent.
+func (c *Client) newRequest(ctx context.Context, method, url string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err != nil {
+		return nil, err
+	}
+	if c.token != "" {
+		req.Header.Set("X-Tilt-Token", c.token)
+	}
+	return req, nil
+}
+
 // FetchAll retrieves resources, session, and logs in a single API call.
 func (c *Client) FetchAll(ctx context.Context) ([]*Resource, *Session, map[string][]string, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", c.baseURL+"/api/view", nil)
+	req, err := c.newRequest(ctx, "GET", c.baseURL+"/api/view", nil)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("creating request: %w", err)
 	}
@@ -80,7 +121,7 @@ func (c *Client) ToggleDisable(ctx context.Context, name string, currentlyDisabl
 		now, action,
 	)
 	url := fmt.Sprintf("%s/proxy/apis/tilt.dev/v1alpha1/uibuttons/toggle-%s-disable/status", c.baseURL, name)
-	req, err := http.NewRequestWithContext(ctx, "PATCH", url, strings.NewReader(payload))
+	req, err := c.newRequest(ctx, "PATCH", url, strings.NewReader(payload))
 	if err != nil {
 		return err
 	}
@@ -102,7 +143,7 @@ func (c *Client) ToggleDisable(ctx context.Context, name string, currentlyDisabl
 // TriggerResource triggers a build for the named resource.
 func (c *Client) TriggerResource(ctx context.Context, name string) error {
 	payload := fmt.Sprintf(`{"manifest_names":[%q],"build_reason":1}`, name)
-	req, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/api/trigger", strings.NewReader(payload))
+	req, err := c.newRequest(ctx, "POST", c.baseURL+"/api/trigger", strings.NewReader(payload))
 	if err != nil {
 		return err
 	}
