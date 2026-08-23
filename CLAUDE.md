@@ -11,7 +11,16 @@ go build ./...                  # check compilation
 ./lazytilt --host host:port     # custom Tilt API address
 ```
 
-No tests yet. No linter configured.
+```bash
+go test ./...                   # unit tests plus the simulated-screen GUI tests
+```
+
+The GUI tests in `internal/gui/render_test.go` drive a real gocui main loop on a
+simulated screen. gocui keeps that screen in a package global, so one `Gui` is
+shared through `TestMain`. The file carries a `!race` build tag, because gocui's
+own loader goroutine races with the main loop over the view list.
+
+No linter configured.
 
 ## Architecture
 
@@ -35,4 +44,7 @@ lazytilt is a terminal UI for [Tilt.dev](https://tilt.dev), inspired by lazygit.
 - **Fuzzy search**: `/` opens search bar with custom `searchEditor` that handles char-by-char input. Filters resource list in real-time. Arrow keys/Tab/Enter exit search and keep filter.
 - **Detail view**: Enter toggles main panel between logs and resource details (no popup, renders in-place).
 - **Navigation**: Tab/Shift+Tab cycle side panels, right arrow/l enters logs, left/h/Esc returns, 0-3 jump to specific panels.
-- **Filtered resources**: `filteredResourcesLocked()` returns search-filtered list. All panels (resources, builds, logs) use filtered results.
+- **Filtered resources**: `filteredResourcesLocked()` applies the status filter and the search query. All panels (resources, builds, logs) use filtered results.
+- **Status filter**: `f` opens a popup menu, `F` toggles failed-only, `esc` clears both the filter and the search.
+- **List scrolling**: `Clear()` resets a view origin, so the resource list keeps its scroll position in `gui.resourceOrigin` and `scrollOrigin()` recomputes it on every render.
+- **Log follow**: `gui.logFollow` drives `Autoscroll`. A scroll up releases it, a scroll to the last line or `G` restores it, and `f` toggles it.
